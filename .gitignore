@@ -1,0 +1,10 @@
+node_modules/
+.env
+__pycache__/
+.pytest_cache/
+*.db
+*.log
+.venv/
+auth_info/
+crash.log
+reset_password.py
