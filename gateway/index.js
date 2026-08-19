@@ -34,7 +34,9 @@ let sock = null;
 let isConnecting = false;  // Flag para evitar múltiplas reconexões simultâneas
 
 // Valida formato do JID do WhatsApp (número@ dominio)
-const JID_RE = /^\d+@(s\.whatsapp\.net|lid)$/;
+const JID_RE = /^\d+@(s\.whatsapp\.net|lid|g\.us)$/;
+// IDs de mensagens enviadas pelo próprio bot, para não re-processar o eco (evita loop)
+const skipIds = new Set();
 function isValidJid(jid) {
   return JID_RE.test(jid);
 }
@@ -66,7 +68,11 @@ app.post('/send', async (req, res) => {
   if (!isValidJid(to)) return res.status(400).json({ error: 'Invalid JID format' });
   if (!sock?.user) return res.status(503).json({ error: 'WhatsApp not connected' });
   try {
-    await sock.sendMessage(to, { text });
+    const result = await sock.sendMessage(to, { text });
+    if (result?.key?.id) {
+      skipIds.add(result.key.id);
+      setTimeout(() => skipIds.delete(result.key.id), 5000);
+    }
     logger.info({ to }, 'message_sent');
     res.json({ success: true });
   } catch (err) {
@@ -87,13 +93,17 @@ app.post('/send-buttons', async (req, res) => {
       rowId: `opt_${i + 1}`,
     }));
     const sections = [{ title: 'Menu', rows }];
-    await sock.sendMessage(to, {
+    const result = await sock.sendMessage(to, {
       text,
       footer: 'Escolha uma opção:',
       title: '📋 Menu',
       buttonText: 'Ver opções',
       sections,
     });
+    if (result?.key?.id) {
+      skipIds.add(result.key.id);
+      setTimeout(() => skipIds.delete(result.key.id), 5000);
+    }
     logger.info({ to }, 'buttons_sent');
     res.json({ success: true });
   } catch (err) {
@@ -111,10 +121,14 @@ app.post('/send-image', async (req, res) => {
   try {
     const response = await axios.get(imageUrl, { responseType: 'arraybuffer' });
     const buffer = Buffer.from(response.data);
-    await sock.sendMessage(to, {
+    const result = await sock.sendMessage(to, {
       image: buffer,
       caption: text || '',
     });
+    if (result?.key?.id) {
+      skipIds.add(result.key.id);
+      setTimeout(() => skipIds.delete(result.key.id), 5000);
+    }
     logger.info({ to }, 'image_sent');
     res.json({ success: true });
   } catch (err) {
@@ -285,11 +299,17 @@ async function startBot() {
       if (type !== 'notify') return;
 
       for (const msg of messages) {
-        if (msg.key.fromMe) continue;       // Ignora mensagens enviadas por nós
-        if (!msg.message) continue;
-
         const from = msg.key.remoteJid;
         const text = getMessageContent(msg) || '';
+
+        // Ignora o eco das próprias respostas do bot (evita loop infinito)
+        if (skipIds.has(msg.key.id)) continue;
+
+        // Mensagens enviadas por nós: só disparam o bot se começarem com "/"
+        // (assistente pessoal acionável em qualquer conversa ou grupo)
+        if (msg.key.fromMe && !text.startsWith('/')) continue;
+
+        if (!msg.message) continue;
         const msgType = getMessageType(msg);
         logger.info({ from, text: text.slice(0, 50), msgType }, 'message_received_raw');
 

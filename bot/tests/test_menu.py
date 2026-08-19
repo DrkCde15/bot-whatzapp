@@ -1,12 +1,5 @@
 import pytest
-from handlers.menu import get_menu_text
-
-
-class FakeCliente:
-    def __init__(self, estado='inicio', dados=None, nome=''):
-        self.estado = estado
-        self.dados = dados or {}
-        self.nome = nome
+from handlers.ai import ASSISTANT_PROMPT
 
 
 class FakeDB:
@@ -22,6 +15,12 @@ class FakeDB:
     def query(self, *args):
         return FakeQuery()
 
+    def refresh(self, obj):
+        pass
+
+    def close(self):
+        pass
+
 
 class FakeQuery:
     def filter_by(self, **kwargs):
@@ -31,206 +30,106 @@ class FakeQuery:
         return None
 
 
-@pytest.mark.asyncio
-async def test_processar_menu_inicio_mostra_menu(monkeypatch):
-    from main import processar_menu
-
-    db = FakeDB()
-    cliente = FakeCliente('inicio')
-    resposta = await processar_menu('5511999998888', 'qualquer coisa', cliente, db)
-    assert resposta == get_menu_text('inicio')
+class Captured:
+    ai_text = None
+    ai_prompt = None
+    image_text = None
+    audio_text = None
+    sent = []
 
 
-@pytest.mark.asyncio
-async def test_processar_menu_opcao_1_informacoes(monkeypatch):
-    from main import processar_menu
-
-    updates = []
-    async def fake_update(telefone, estado, dados=None, db=None):
-        updates.append((estado, dados))
-
-    monkeypatch.setattr('main.update_cliente_estado', fake_update)
-
-    db = FakeDB()
-    cliente = FakeCliente('inicio')
-    resposta = await processar_menu('5511999998888', '1', cliente, db)
-    assert updates == [('informacoes', None)]
-    assert resposta == get_menu_text('informacoes')
+async def fake_ask_ai(message, history=None, system_prompt=None):
+    Captured.ai_text = message
+    Captured.ai_prompt = system_prompt
+    return 'RESPOSTA_IA'
 
 
-@pytest.mark.asyncio
-async def test_processar_menu_opcao_2_agendar(monkeypatch):
-    from main import processar_menu
-
-    updates = []
-    async def fake_update(telefone, estado, dados=None, db=None):
-        updates.append((estado, dados))
-
-    monkeypatch.setattr('main.update_cliente_estado', fake_update)
-
-    db = FakeDB()
-    cliente = FakeCliente('inicio')
-    resposta = await processar_menu('5511999998888', '2', cliente, db)
-    assert updates == [('agendar_nome', None)]
-    assert resposta == get_menu_text('agendar_nome')
+async def fake_ask_ai_with_image(message, image_base64):
+    Captured.image_text = message
+    return 'RESPOSTA_VISAO'
 
 
-@pytest.mark.asyncio
-async def test_processar_menu_opcao_3_falar_bot(monkeypatch):
-    from main import processar_menu
-
-    updates = []
-    async def fake_update(telefone, estado, dados=None, db=None):
-        updates.append((estado, dados))
-
-    monkeypatch.setattr('main.update_cliente_estado', fake_update)
-
-    db = FakeDB()
-    cliente = FakeCliente('inicio')
-    resposta = await processar_menu('5511999998888', '3', cliente, db)
-    assert updates == [('falando_bot', None)]
-    assert resposta == get_menu_text('falando_bot')
+async def fake_transcribe(audio_base64, mimetype):
+    Captured.audio_text = audio_base64
+    return 'TEXTO_TRANSCRITO'
 
 
-@pytest.mark.asyncio
-async def test_processar_menu_opcao_4_atendente(monkeypatch):
-    from main import processar_menu
-
-    updates = []
-    async def fake_update(telefone, estado, dados=None, db=None):
-        updates.append((estado, dados))
-
-    monkeypatch.setattr('main.update_cliente_estado', fake_update)
-
-    db = FakeDB()
-    cliente = FakeCliente('inicio')
-    resposta = await processar_menu('5511999998888', '4', cliente, db)
-    assert updates == [('falando_atendente', None)]
-    assert resposta == get_menu_text('falando_atendente')
+async def fake_send(telefone, texto):
+    Captured.sent.append((telefone, texto))
 
 
-@pytest.mark.asyncio
-async def test_processar_menu_opcao_5_sair(monkeypatch):
-    from main import processar_menu
-
-    db = FakeDB()
-    cliente = FakeCliente('inicio')
-    resposta = await processar_menu('5511999998888', '5', cliente, db)
-    assert 'Obrigado' in resposta
-
-
-@pytest.mark.asyncio
-async def test_processar_menu_voltar_ao_inicio(monkeypatch):
-    from main import processar_menu
-
-    updates = []
-    async def fake_update(telefone, estado, dados=None, db=None):
-        updates.append((estado, dados))
-
-    monkeypatch.setattr('main.update_cliente_estado', fake_update)
-
-    db = FakeDB()
-    cliente = FakeCliente('informacoes')
-    resposta = await processar_menu('5511999998888', '0', cliente, db)
-    assert updates == [('inicio', None)]
-    assert resposta == get_menu_text('inicio')
-
-
-@pytest.mark.asyncio
-async def test_processar_menu_falando_bot_volta_ao_inicio(monkeypatch):
-    from main import processar_menu
-
-    updates = []
-    async def fake_update(telefone, estado, dados=None, db=None):
-        updates.append((estado, dados))
-
-    monkeypatch.setattr('main.update_cliente_estado', fake_update)
-
-    db = FakeDB()
-    cliente = FakeCliente('falando_bot')
-    resposta = await processar_menu('5511999998888', '0', cliente, db)
-    assert updates == [('inicio', None)]
-    assert resposta == get_menu_text('inicio')
-
-
-@pytest.mark.asyncio
-async def test_processar_menu_falando_bot_mantem_estado(monkeypatch):
-    from main import processar_menu
-
-    db = FakeDB()
-    cliente = FakeCliente('falando_bot')
-    resposta = await processar_menu('5511999998888', 'qual é o horário?', cliente, db)
-    assert resposta is None  # None = passa pro AI
-
-
-def test_responder_comando_rapido_menu():
-    from main import responder_comando_rapido
-
-    resposta = responder_comando_rapido('/menu')
-    assert 'NEXA TECH' in resposta
-    assert '1️⃣' in resposta
-
-
-def test_responder_auto_resposta_simples():
-    from main import responder_automatica
-
-    resposta = responder_automatica('oi')
-    assert 'NEXA TECH' in resposta or 'sites' in resposta.lower()
-
-
-def test_responder_comando_solucoes():
-    from main import responder_comando_rapido
-
-    resposta = responder_comando_rapido('/solucoes')
-    assert 'sites' in resposta.lower() or 'automação' in resposta.lower()
-
-
-@pytest.mark.asyncio
-async def test_gerar_proposta_chama_ia(monkeypatch):
-    from handlers.proposta import gerar_proposta
-
-    async def fake_ask(message, history=None, system_prompt=None):
-        assert system_prompt and 'proposta' in system_prompt.lower()
-        return '*Proposta* gerada'
-
-    monkeypatch.setattr('handlers.proposta.ask_ai', fake_ask)
-    proposta = await gerar_proposta('Site institucional', 'Preciso de um site', 'João')
-    assert 'Proposta' in proposta
-
-
-@pytest.mark.asyncio
-async def test_processar_menu_chamado_confirmar_gera_e_envia_proposta(monkeypatch):
-    from main import processar_menu
-
-    db = FakeDB()
-    cliente = FakeCliente('chamado_confirmar', {'titulo': 'App', 'descricao': 'App de delivery'})
-
-    async def fake_create_task(titulo, descricao, telefone):
-        return 123
-
-    async def fake_gerar_proposta(titulo, descricao, nome=''):
-        return '📝 Proposta automática de teste'
-
-    enviados = []
-
-    async def fake_send(telefone, texto):
-        enviados.append((telefone, texto))
-
-    async def fake_get_model():
-        return 'grok-2-1212'
-
-    monkeypatch.setattr('main.create_task', fake_create_task)
-    monkeypatch.setattr('main.gerar_proposta', fake_gerar_proposta)
+@pytest.fixture(autouse=True)
+def patch_all(monkeypatch):
+    Captured.ai_text = None
+    Captured.ai_prompt = None
+    Captured.image_text = None
+    Captured.audio_text = None
+    Captured.sent = []
+    monkeypatch.setattr('main.SessionLocal', lambda: FakeDB())
+    monkeypatch.setattr('main.ask_ai', fake_ask_ai)
+    monkeypatch.setattr('main.ask_ai_with_image', fake_ask_ai_with_image)
+    monkeypatch.setattr('main.transcribe_audio', fake_transcribe)
     monkeypatch.setattr('main.send_whatsapp', fake_send)
-    monkeypatch.setattr('main.get_model', fake_get_model)
 
-    resposta = await processar_menu('5511999998888', '1', cliente, db)
 
-    # Proposta deve ter sido persistida no banco
-    assert any(isinstance(o, type(db.added[0]).__bases__[0]) for o in db.added) or db.added
-    proposta_obj = next((o for o in db.added if o.__class__.__name__ == 'Proposta'), None)
-    assert proposta_obj is not None
-    assert proposta_obj.proposta_texto == '📝 Proposta automática de teste'
-    # Proposta deve ter sido enviada ao cliente via WhatsApp
-    assert any('Proposta automática' in t for _, t in enviados)
-    assert 'proposta comercial' in resposta.lower()
+@pytest.mark.asyncio
+async def test_texto_com_barra_vai_para_assistente():
+    from main import processar_webhook_async
+
+    await processar_webhook_async('5511999998888@s.whatsapp.net', '/qual a capital do Brasil?', 'text')
+
+    assert Captured.ai_text == 'qual a capital do Brasil?'
+    assert Captured.ai_prompt is None
+    assert Captured.sent[-1][1] == 'RESPOSTA_IA'
+
+
+@pytest.mark.asyncio
+async def test_texto_sem_barra_nao_responde():
+    from main import processar_webhook_async
+
+    await processar_webhook_async('5511999998888@s.whatsapp.net', 'qual a capital do Brasil?', 'text')
+
+    # Sem a barra "/", o bot não envia resposta nem chama a IA
+    assert Captured.ai_text is None
+    assert Captured.sent == []
+
+
+@pytest.mark.asyncio
+async def test_barra_inicial_e_ignada():
+    from main import processar_webhook_async
+
+    await processar_webhook_async('5511999998888@s.whatsapp.net', '/me fale qual a capital do Brasil', 'text')
+
+    assert Captured.ai_text == 'me fale qual a capital do Brasil'
+    assert Captured.ai_prompt is None
+
+
+@pytest.mark.asyncio
+async def test_mensagem_vazia_so_barra_retorna_ajuda():
+    from main import processar_webhook_async
+
+    await processar_webhook_async('5511999998888@s.whatsapp.net', '/', 'text')
+
+    assert Captured.ai_text is None
+    assert 'Assistente ativado' in Captured.sent[-1][1]
+
+
+@pytest.mark.asyncio
+async def test_imagem_vai_para_visao():
+    from main import processar_webhook_async
+
+    await processar_webhook_async('5511999998888@s.whatsapp.net', 'o que tem nessa foto?', 'image', image_base64='IMAGEM_BASE64')
+
+    assert Captured.image_text == 'o que tem nessa foto?'
+    assert Captured.sent[-1][1] == 'RESPOSTA_VISAO'
+
+
+@pytest.mark.asyncio
+async def test_audio_transcreve_e_pergunta_a_ia():
+    from main import processar_webhook_async
+
+    await processar_webhook_async('5511999998888@s.whatsapp.net', '', 'audio', audio_base64='AUDIO_BASE64', mimetype='audio/ogg')
+
+    assert Captured.audio_text == 'AUDIO_BASE64'
+    assert Captured.ai_text == 'TEXTO_TRANSCRITO'
+    assert Captured.ai_prompt is None

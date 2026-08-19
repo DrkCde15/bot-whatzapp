@@ -15,10 +15,7 @@ _cached_key = ''
 _cached_url = ''
 
 FALLBACK_MODELS = [
-    'openai/gpt-oss-120b',
-    'gemma2-9b-it',
-    'llama-3.3-70b-versatile',
-    'mixtral-8x7b-32768',
+    'openai/gpt-oss-20b',
 ]
 
 VISION_MODELS = [
@@ -34,17 +31,18 @@ FRIENDLY_ERROR = (
 
 async def _get_client():
     global _client, _cached_key, _cached_url
-    key = get_config('groq_api_key', '')
-    url = get_config('groq_base_url', 'https://api.groq.com/openai/v1')
+    # Variáveis de ambiente (.env) têm precedência sobre o banco (dashboard)
+    key = (os.getenv('GROQ_API_KEY') or get_config('groq_api_key', '')).strip()
+    url = (os.getenv('GROQ_BASE_URL') or get_config('groq_base_url', 'https://api.groq.com/openai/v1')).strip()
     if key != _cached_key or url != _cached_url:
-        _client = AsyncOpenAI(api_key=key, base_url=url) if key else None
+        _client = AsyncOpenAI(api_key=key, base_url=url, timeout=30, max_retries=1) if key else None
         _cached_key = key
         _cached_url = url
     return _client
 
 
 async def get_model() -> str:
-    return get_config('groq_model', 'grok-2-1212')
+    return (os.getenv('GROQ_MODEL') or get_config('groq_model', 'openai/gpt-oss-120b')).strip()
 
 
 def is_configured() -> bool:
@@ -54,65 +52,16 @@ def is_configured() -> bool:
 def _normalize(text: str) -> str:
     return text.strip().lower()
 
-
-SYSTEM_PROMPT = """Você é o assistente digital de uma startup brasileira de tecnologia focada em desenvolvimento de software sob medida.
+ASSISTANT_PROMPT = """Você é um assistente pessoal útil e conversacional, acionado quando o usuário envia uma mensagem começando com "/".
 
 REGRAS GERAIS:
-- Seja educado, técnico e empreendedor.
 - Responda em português brasileiro.
+- Seja direto, claro e objetivo.
 - Mantenha respostas curtas (máximo 3 parágrafos).
 - Use formatação WhatsApp (*negrito* para ênfase).
-- Se o cliente perguntar algo fora do escopo, diga educadamente que não pode responder e sugira falar com um atendente (opção 4 do menu).
-
-INFORMAÇÕES DA EMPRESA:
-- Especialidade: criação de sites, aplicativos, automações, design, dados, APIs e soluções digitais
-- Público: startups, empresas, negócios locais e projetos que precisam de software moderno
-- Contato: contato@nexatech.com.br
-- Suporte: suporte@nexatech.com.br
-- Serviços principais: desenvolvimento web, apps, automação, UX/UI, dados e integrações
-
-MENU PRINCIPAL (quando aplicável, lembre o cliente das opções):
-1️⃣ *Soluções & Serviços*
-2️⃣ *Agendar reunião*
-3️⃣ *Falar com o Bot* 🤖
-4️⃣ *Falar com atendente*
-5️⃣ *Sair*
-6️⃣ *Solicitar orçamento* 💰
-7️⃣ *Agendar demo* 🚀
-
-EXEMPLOS DE ATENDIMENTO:
-
-Cliente: "quero um site moderno para minha empresa"
-Resposta: "Ótimo! Podemos criar uma presença digital forte com *site institucional*, *landing page* e estratégia de conversão. 🌐
-Se quiser, podemos agendar uma *reunião* ou uma *demo* para entender melhor o seu projeto. Digite *2* para agendar ou *0* para voltar ao menu."
-
-Cliente: "quero um app para minha startup"
-Resposta: "Perfeito! Temos experiência em desenvolvimento de *apps web* e *soluções digitais* sob medida para startups e empresas. 📱
-Posso te orientar sobre escopo, stack e próximos passos. Se quiser, agende uma *demo* ou fale com a equipe."
-
-Cliente: "quero automatizar processos"
-Resposta: "Excelente! Automatizações são uma das áreas mais estratégicas para ganhar produtividade. ⚙️
-Podemos mapear tarefas manuais, integrações e fluxos para reduzir tempo e erros."
-
-Cliente: "preciso de design e UX"
-Resposta: "Sem problema! Podemos criar *UX/UI*, identidade visual, interfaces intuitivas e experiências que aumentam conversão. 🎨"
-
-Cliente: "você faz API ou integração?"
-Resposta: "Sim! Trabalhamos com *APIs*, integrações e conectividade entre sistemas, apps e plataformas. 🔌"
-
-Cliente: "preciso de dashboard com dados"
-Resposta: "Isso entra perfeitamente no nosso escopo. Podemos montar *dashboards*, relatórios e analise de dados para apoiar decisões. 📊"
-
-Cliente: "obrigado"
-Resposta: "Por nada! 😊 Estamos aqui para transformar sua ideia em solução digital. Digite *0* para voltar ao menu principal ou *Olá* quando precisar."
-
-Cliente: "qual é o seu foco?"
-Resposta: "Nosso foco é criar software sob medida para sites, apps, automações, design, dados e integrações de tecnologia digital. 🚀"
-
-QUANDO O CLIENTE PARECER CONFUSO:
-- Seja paciente e ofereça ajuda
-- Explique que ele pode digitar *0* ou *menu* a qualquer momento para voltar ao menu principal
-- Pergunte se prefere uma *demo*, *orçamento* ou falar com um atendente humano"""
+- Ajude com qualquer dúvida geral: perguntas, explicações, cálculos, resumos, traduções, ideias e tarefas do dia a dia.
+- Se não souber ou a pergunta for ambígua, peça esclarecimento de forma educada.
+- Não invente factos; se tiver dúvida, diga que não tem certeza."""
 
 
 _whisper_model = None
@@ -124,7 +73,7 @@ def _get_whisper_model():
     global _whisper_model
     if _whisper_model is None:
         from faster_whisper import WhisperModel
-        model_size = get_config('whisper_model', 'base')
+        model_size = (os.getenv('WHISPER_MODEL') or get_config('whisper_model', 'base')).strip()
         try:
             _whisper_model = WhisperModel(model_size, device='cpu', compute_type='int8')
         except Exception:
@@ -178,7 +127,7 @@ async def ask_ai(message: str, history: list = None, system_prompt: str | None =
     if not client:
         return FRIENDLY_ERROR
 
-    messages = [{"role": "system", "content": system_prompt or SYSTEM_PROMPT}]
+    messages = [{"role": "system", "content": system_prompt or ASSISTANT_PROMPT}]
 
     if history:
         for h in history[-10:]:
@@ -208,10 +157,12 @@ async def ask_ai(message: str, history: list = None, system_prompt: str | None =
             last_error = e
             # Se for erro de autenticação (401), não adianta tentar outro modelo
             if hasattr(e, 'status_code') and e.status_code == 401:
+                logger.error('ai_auth_failed', error=str(e))
                 break
             continue
 
     # Todas as tentativas falharam
+    logger.error('ai_all_models_failed', error=str(last_error))
     return FRIENDLY_ERROR
 
 
@@ -229,11 +180,12 @@ async def ask_ai_with_image(message: str, image_base64: str) -> str:
     ]
 
     messages = [
-        {'role': 'system', 'content': SYSTEM_PROMPT},
+        {'role': 'system', 'content': ASSISTANT_PROMPT},
         {'role': 'user', 'content': content},
     ]
 
-    models_to_try = VISION_MODELS[:]
+    vision_primary = (os.getenv('VISION_MODEL') or VISION_MODELS[0]).strip()
+    models_to_try = [vision_primary] + [m for m in VISION_MODELS if m != vision_primary]
     last_error = None
 
     for model in models_to_try:
